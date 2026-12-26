@@ -787,8 +787,8 @@ lima_transfer_unmap(struct pipe_context *pctx,
    slab_free(&ctx->transfer_pool, trans);
 }
 
-static void
-lima_util_blitter_save_states(struct lima_context *ctx)
+void
+lima_util_blitter_save_draw_states(struct lima_context *ctx)
 {
    util_blitter_save_blend(ctx->blitter, (void *)ctx->blend);
    util_blitter_save_depth_stencil_alpha(ctx->blitter, (void *)ctx->zsa);
@@ -803,6 +803,12 @@ lima_util_blitter_save_states(struct lima_context *ctx)
                                      ctx->vertex_elements);
    util_blitter_save_vertex_buffers(ctx->blitter,
                                     ctx->vertex_buffers.vb, ctx->vertex_buffers.count);
+}
+
+static void
+lima_util_blitter_save_states(struct lima_context *ctx)
+{
+   lima_util_blitter_save_draw_states(ctx);
 
    util_blitter_save_framebuffer(ctx->blitter, &ctx->framebuffer.base);
 

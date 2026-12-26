@@ -89,4 +89,7 @@ lima_resource_screen_destroy(struct lima_screen *screen);
 void
 lima_resource_context_init(struct lima_context *ctx);
 
+void
+lima_util_blitter_save_draw_states(struct lima_context *ctx);
+
 #endif
