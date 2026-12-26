@@ -336,7 +336,7 @@ lima_job_get_damage(struct lima_job *job)
 static bool
 lima_fb_cbuf_needs_reload(struct lima_job *job)
 {
-   if (!job->key.cbuf.texture)
+   if (!(job->key.cbuf.texture && (job->resolve & PIPE_CLEAR_COLOR0)))
       return false;
 
    struct pipe_surface *psurf = &job->key.cbuf;
