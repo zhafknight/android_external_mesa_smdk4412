@@ -374,6 +374,11 @@ lima_pack_reload_plbu_cmd(struct lima_job *job, struct pipe_surface *psurf)
 {
    struct lima_job_fb_info *fb = &job->fb;
    struct lima_context *ctx = job->ctx;
+
+   /* The surface is only in the job already if the job also writes it */
+   lima_job_add_bo(job, LIMA_PIPE_PP, lima_resource(psurf->texture)->bo,
+                   LIMA_SUBMIT_BO_READ);
+
    struct pipe_box src = {
       .x = 0,
       .y = 0,
