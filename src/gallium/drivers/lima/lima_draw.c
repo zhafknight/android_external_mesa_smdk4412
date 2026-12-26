@@ -24,6 +24,7 @@
  */
 
 #include "util/format/u_format.h"
+#include "util/u_blitter.h"
 #include "util/u_debug.h"
 #include "util/u_draw.h"
 #include "util/half_float.h"
@@ -148,6 +149,50 @@ lima_update_job_wb(struct lima_context *ctx, unsigned buffers)
 }
 
 static void
+lima_draw_zs_clear(struct lima_context *ctx, unsigned buffers,
+                   double depth, unsigned stencil)
+{
+   struct pipe_framebuffer_state *fb = &ctx->framebuffer.base;
+   struct lima_context_constant_buffer *ccb =
+      ctx->const_buffer + MESA_SHADER_FRAGMENT;
+   struct lima_context_constant_buffer saved_ccb = *ccb;
+   static const union pipe_color_union color;
+
+   lima_util_blitter_save_draw_states(ctx);
+   util_blitter_clear(ctx->blitter, fb->width, fb->height, 1, buffers,
+                      &color, depth, stencil, fb->samples > 1);
+
+   *ccb = saved_ccb;
+   ccb->dirty = true;
+   ctx->dirty |= LIMA_CONTEXT_DIRTY_CONST_BUFF;
+}
+
+/* Clear depth/stencil without splitting the frame into another job */
+static bool
+lima_clear_zs_in_job(struct lima_context *ctx, struct lima_job *job,
+                     unsigned buffers, double depth, unsigned stencil)
+{
+   if ((buffers & PIPE_CLEAR_COLOR) || !(job->resolve & PIPE_CLEAR_COLOR0))
+      return false;
+
+   struct pipe_resource *zs = ctx->framebuffer.base.zsbuf.texture;
+   if (!zs || !ctx->uncomp_fs || !ctx->uncomp_vs)
+      return false;
+
+   struct lima_resource *res = lima_resource(zs);
+   unsigned used = (job->resolve | res->reload) & PIPE_CLEAR_DEPTHSTENCIL;
+
+   if (depth == 1.0 && !(stencil & 0xff) && !(used & ~buffers) &&
+       !(zs->bind & (PIPE_BIND_SAMPLER_VIEW | PIPE_BIND_SHARED))) {
+      job->late_zs_clear = true;
+      return true;
+   }
+
+   lima_draw_zs_clear(ctx, buffers, depth, stencil);
+   return true;
+}
+
+static void
 lima_clear(struct pipe_context *pctx, unsigned buffers,
            uint32_t color_clear_mask, uint8_t stencil_clear_mask,
            const struct pipe_scissor_state *scissor_state,
@@ -159,6 +204,9 @@ lima_clear(struct pipe_context *pctx, unsigned buffers,
    /* flush if this job already contains any draw, otherwise multi clear can be
     * combined into a single job */
    if (lima_job_has_draw_pending(job)) {
+      if (lima_clear_zs_in_job(ctx, job, buffers, depth, stencil))
+         return;
+
       lima_do_job(job);
       job = lima_job_get(ctx);
    }
@@ -1183,6 +1231,15 @@ lima_draw_vbo(struct pipe_context *pctx,
       return;
    }
 
+   struct lima_job *job = lima_job_get(ctx);
+   if (job->late_zs_clear &&
+       (ctx->zsa->base.depth_enabled || ctx->zsa->base.stencil[0].enabled ||
+        ctx->zsa->base.stencil[1].enabled)) {
+      job->late_zs_clear = false;
+      lima_draw_zs_clear(ctx, PIPE_CLEAR_DEPTHSTENCIL, 1.0, 0);
+      job = lima_job_get(ctx);
+   }
+
    lima_clip_scissor_to_viewport(ctx);
    if (lima_is_scissor_zero(ctx))
       return;
@@ -1194,7 +1251,6 @@ lima_draw_vbo(struct pipe_context *pctx,
    if (!lima_update_fs_state(ctx) || !lima_update_vs_state(ctx))
       return;
 
-   struct lima_job *job = lima_job_get(ctx);
    job->pp_max_stack_size = MAX2(job->pp_max_stack_size, ctx->fs->state.stack_size);
 
    lima_dump_command_stream_print(

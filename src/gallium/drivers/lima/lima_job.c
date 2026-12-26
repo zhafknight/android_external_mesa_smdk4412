@@ -885,6 +885,14 @@ lima_do_job(struct lima_job *job)
    lima_pack_head_plbu_cmd(job);
    lima_finish_plbu_cmd(&job->plbu_cmd_array);
 
+   /* Tile buffer starts with the default values, no need to store them */
+   if (job->late_zs_clear) {
+      if (job->resolve & PIPE_CLEAR_DEPTHSTENCIL)
+         _mesa_hash_table_remove_key(ctx->write_jobs, job->key.zsbuf.texture);
+      job->resolve &= ~PIPE_CLEAR_DEPTHSTENCIL;
+      lima_resource(job->key.zsbuf.texture)->reload &= ~PIPE_CLEAR_DEPTHSTENCIL;
+   }
+
    lima_update_job_bo(job);
 
    int vs_cmd_size = job->vs_cmd_array.size;

@@ -78,6 +78,9 @@ struct lima_job {
 
    unsigned resolve;
 
+   /* depth/stencil was cleared to the default values after the last draw */
+   bool late_zs_clear;
+
    int pp_max_stack_size;
 
    struct pipe_scissor_state damage_rect;
